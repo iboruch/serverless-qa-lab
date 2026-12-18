@@ -1,0 +1,69 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "serverless-qa-lab orders API", "version": "0.1.0" },
+  "paths": {
+    "/orders": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderInput" } } }
+        },
+        "responses": {
+          "202": { "description": "Queued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Accepted" } } } },
+          "400": { "description": "Invalid input", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Errors" } } } },
+          "429": { "description": "Throttled by API Gateway" }
+        }
+      }
+    },
+    "/orders/{id}": {
+      "get": {
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "Processed order", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } } },
+          "400": { "description": "Malformed id", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Errors" } } } },
+          "404": { "description": "Not processed yet or unknown", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Errors" } } } }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "OrderInput": {
+        "type": "object",
+        "required": ["sku", "qty"],
+        "properties": {
+          "sku": { "type": "string", "pattern": "^[A-Z0-9-]{1,32}$" },
+          "qty": { "type": "integer", "minimum": 1, "maximum": 100 }
+        }
+      },
+      "Accepted": {
+        "type": "object",
+        "required": ["orderId", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "orderId": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "enum": ["QUEUED"] }
+        }
+      },
+      "Order": {
+        "type": "object",
+        "required": ["orderId", "sku", "qty", "status", "createdAt", "processedAt"],
+        "additionalProperties": false,
+        "properties": {
+          "orderId": { "type": "string", "format": "uuid" },
+          "sku": { "type": "string" },
+          "qty": { "type": "integer" },
+          "status": { "type": "string", "enum": ["PROCESSED"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "processedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Errors": {
+        "type": "object",
+        "required": ["errors"],
+        "additionalProperties": false,
+        "properties": { "errors": { "type": "array", "minItems": 1, "items": { "type": "string" } } }
+      }
+    }
+  }
+}
