@@ -1,0 +1,48 @@
+# Manual only (saves Actions minutes). Shows the full pipeline shape:
+# fast tests -> ephemeral stack -> integration + API tests -> always destroy.
+name: ci
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy an ephemeral stack and run integration tests"
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write   # OIDC: GitHub gets a short-lived AWS role, no stored keys
+  contents: read
+
+jobs:
+  fast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test -- --coverage
+
+  cloud:
+    if: ${{ inputs.deploy }}
+    needs: fast
+    runs-on: ubuntu-latest
+    concurrency: lab-stack
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: eu-central-1
+      - run: npm run deploy
+      - run: npm run test:int
+      - run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: playwright-report, path: playwright-report }
+      - run: npm run destroy
+        if: always()
