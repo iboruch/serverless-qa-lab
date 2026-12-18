@@ -24,7 +24,7 @@ Zamiast Aurory jest DynamoDB, bo Aurora nie jest darmowa. Wzorzec testów jest t
 
 ## Uruchomienie na AWS (Ty, raz)
 
-1. Konto AWS: włącz MFA na root i ustaw **Budget** na 5 USD z mailem (Billing → Budgets).
+1. Konto AWS z MFA na root. (Opcjonalnie: Billing → Budgets → mail przy 1 USD. Budżet nic nie kosztuje, to tylko alarm.)
 2. Zainstaluj AWS CLI: `winget install Amazon.AWSCLI`. Potem w IAM utwórz użytkownika `lab-admin` z polityką AdministratorAccess i access key, i wpisz go przez `aws configure` (region `eu-central-1`). Najlepiej logować się przez IAM Identity Center (`aws configure sso`), ale do labu wystarczy klucz. Po rozmowie usuń klucz.
 3. Raz na konto i region: `npx cdk bootstrap`
 4. `npm run deploy`. Adresy trafią do `cdk-outputs.json`.
@@ -32,7 +32,7 @@ Zamiast Aurory jest DynamoDB, bo Aurora nie jest darmowa. Wzorzec testów jest t
 6. Popatrz w konsolę: CloudWatch Logs Insights (`fields @timestamp, level, msg, orderId | sort @timestamp desc`), metryki Lambdy, DLQ, alarm.
 7. **Na koniec `npm run destroy`.**
 
-Koszt: kilka tysięcy żądań mieści się w darmowych limitach (Lambda i SQS po 1 mln na miesiąc, DynamoDB on-demand to grosze). CDK bootstrap zostawia mały bucket S3; możesz go zostawić.
+Koszt: zero. Lambda (1 mln wywołań), SQS (1 mln żądań), DynamoDB (25 RCU/WCU, tabela ma 5/10) i CloudWatch (10 alarmów) mieszczą się w darmowych limitach, które nie wygasają. HTTP API i własne eventy EventBridge kosztują 1 USD za milion, więc ~1000 żądań to 0,001 USD i na rachunku wychodzi 0,00. CDK bootstrap zostawia bucket S3 z kilkoma KB.
 
 ## O czym opowiedzieć na rozmowie
 

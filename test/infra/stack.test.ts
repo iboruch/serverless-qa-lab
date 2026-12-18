@@ -62,6 +62,12 @@ test("no IAM statement grants every action", () => {
   }
 });
 
+test("the table stays inside DynamoDB's always-free capacity (25 RCU / 25 WCU)", () => {
+  t.hasResourceProperties("AWS::DynamoDB::Table", {
+    ProvisionedThroughput: { ReadCapacityUnits: 5, WriteCapacityUnits: 10 },
+  });
+});
+
 test("log groups keep logs for a week", () => {
   t.resourcePropertiesCountIs("AWS::Logs::LogGroup", { RetentionInDays: 7 }, 3);
 });

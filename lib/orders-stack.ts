@@ -22,9 +22,12 @@ export class OrdersStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
 
-    const table = new dynamodb.TableV2(this, "Orders", {
+    const table = new dynamodb.Table(this, "Orders", {
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
-      billing: dynamodb.Billing.onDemand(),
+      // Fixed provisioned capacity stays inside DynamoDB's always-free 25 RCU / 25 WCU.
+      billingMode: dynamodb.BillingMode.PROVISIONED,
+      readCapacity: 5,
+      writeCapacity: 10,
       removalPolicy: RemovalPolicy.DESTROY, // lab only: cdk destroy removes the data
     });
 
