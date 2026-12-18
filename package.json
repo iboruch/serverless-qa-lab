@@ -1,0 +1,43 @@
+{
+  "name": "serverless-qa-lab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Small AWS serverless app (API Gateway, Lambda, SQS, DynamoDB, EventBridge) built with CDK, used to practise testing serverless systems.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "jest --selectProjects unit infra",
+    "test:unit": "jest --selectProjects unit",
+    "test:infra": "jest --selectProjects infra",
+    "test:int": "jest --selectProjects integration --runInBand",
+    "test:e2e": "playwright test",
+    "synth": "cdk synth",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy --require-approval never --outputs-file cdk-outputs.json",
+    "destroy": "cdk destroy --force",
+    "load": "k6 run k6/load.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1193.0",
+    "@aws-sdk/client-eventbridge": "^3.1193.0",
+    "@aws-sdk/client-sqs": "^3.1193.0",
+    "@aws-sdk/lib-dynamodb": "^3.1193.0",
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.8.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/aws-lambda": "^8.10.165",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^26.6.12",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "aws-cdk": "^2.1151.0",
+    "aws-sdk-client-mock": "^4.1.0",
+    "aws-sdk-client-mock-jest": "^4.1.0",
+    "esbuild": "^0.28.2",
+    "jest": "^30.5.2",
+    "ts-jest": "^29.4.15",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}
