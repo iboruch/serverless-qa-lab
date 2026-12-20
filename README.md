@@ -1,47 +1,62 @@
 # serverless-qa-lab
 
-Mała aplikacja serverless na AWS do przećwiczenia testowania przed rozmową w R Systems.
-Wszystko w TypeScript i CDK, tak jak w ich stacku.
+A small AWS serverless app built to practise testing event-driven systems end to end: TypeScript, CDK, Lambda, API Gateway, SQS, DynamoDB and EventBridge, with tests on every layer (Jest, CDK assertions, integration tests on real AWS, a Playwright API suite against an OpenAPI contract, and k6).
+
+Built over a weekend (December 2026) with an AI coding agent (Claude Code), then deployed and tested on a real AWS account.
 
 ```
-POST /orders ──► API Gateway (HTTP API, throttling 25 rps) ──► Lambda createOrder ──► SQS ──► Lambda worker ──► DynamoDB
-                                                                                       │            └──► EventBridge ──► (reguła testowa) ──► SQS EventsTap
-                                                                                       └─ po 3 próbach ──► DLQ ──► alarm CloudWatch
-GET /orders/{id} ──► API Gateway ──► Lambda getOrder ──► DynamoDB
+POST /orders ─► API Gateway (HTTP API, throttled 25 rps) ─► Lambda createOrder ─► SQS ─► Lambda worker ─► DynamoDB
+                                                                                 │            └─► EventBridge ─► (test rule) ─► SQS EventsTap
+                                                                                 └─ after 3 attempts ─► DLQ ─► CloudWatch alarm
+GET /orders/{id} ─► API Gateway ─► Lambda getOrder ─► DynamoDB
 ```
 
-Zamiast Aurory jest DynamoDB, bo Aurora nie jest darmowa. Wzorzec testów jest ten sam.
+DynamoDB stands in for Aurora PostgreSQL to stay inside the free tier; the testing approach is the same.
 
-## Testy
+## Results on real AWS (eu-central-1, 20 Dec 2026)
 
-| Warstwa | Komenda | Co sprawdza | Potrzebuje AWS? |
+| Suite | Result |
+|---|---|
+| Unit + CDK template tests | 37 passed |
+| Integration (deployed stack) | 5 passed: async flow, 400/404, duplicate message → 1 order + 1 event, poison message → DLQ after 3 attempts |
+| Playwright API suite vs OpenAPI | 7 passed |
+| k6 smoke (1 VU, 30 s) | 544 requests, 0 errors, p95 74 ms, p99 118 ms |
+| k6 spike (80 rps vs 25 rps throttle, 40 s) | 2424 requests: 1000 accepted, 1424 throttled with 429, 0 × 5xx; queue and DLQ empty afterwards |
+| CloudWatch Logs Insights (worker) | 1549 `order processed`, 3 `order failed` (the poison message's 3 attempts), 1 `duplicate message ignored` |
+
+## Test layers
+
+| Layer | Command | What it checks | Needs AWS |
 |---|---|---|---|
-| Unit | `npm run test:unit` | walidacja, handlery z zamockowanym AWS SDK, idempotencja, partial batch failures | nie |
-| Infra | `npm run test:infra` | szablon CDK: DLQ, timeouty < 29 s, visibility timeout, throttling, alarm, brak `*` w IAM | nie |
-| Integracja | `npm run test:int` | prawdziwy stack: przepływ asynchroniczny, 400/404, duplikat = 1 event, trujący komunikat trafia do DLQ | tak |
-| API (Playwright) | `npm run test:e2e` | każda odpowiedź zgodna z `openapi/openapi.json`, fixture tworzy dane, `expect.poll` | tak |
-| Wydajność (k6) | `npm run load -- -e BASE=<ApiUrl>` | p95/p99, błędy; `-e PROFILE=spike` pokazuje 429 | tak |
+| Unit | `npm run test:unit` | validation boundaries, handlers with the AWS SDK mocked, idempotency, partial batch failures, `PutEvents` partial failure | no |
+| Infra | `npm run test:infra` | CDK template: DLQ, timeouts < 29 s, visibility timeout ≥ function timeout, throttling, alarm, no wildcard IAM actions, free-tier capacity | no |
+| Integration | `npm run test:int` | deployed stack: async flow with polling, 400/404, duplicate delivery, poison message → DLQ | yes |
+| API (Playwright) | `npm run test:e2e` | every response validated against `openapi/openapi.json`; fixture creates data; `expect.poll` | yes |
+| Performance (k6) | `k6 run -e BASE=<ApiUrl> k6/load.js` | p95/p99 and error-rate thresholds; `-e PROFILE=spike` shows 429s, never 5xx | yes |
 
-## Uruchomienie na AWS (Ty, raz)
+## Run it
 
-1. Konto AWS z MFA na root. (Opcjonalnie: Billing → Budgets → mail przy 1 USD. Budżet nic nie kosztuje, to tylko alarm.)
-2. Zainstaluj AWS CLI: `winget install Amazon.AWSCLI`. Potem w IAM utwórz użytkownika `lab-admin` z polityką AdministratorAccess i access key, i wpisz go przez `aws configure` (region `eu-central-1`). Najlepiej logować się przez IAM Identity Center (`aws configure sso`), ale do labu wystarczy klucz. Po rozmowie usuń klucz.
-3. Raz na konto i region: `npx cdk bootstrap`
-4. `npm run deploy`. Adresy trafią do `cdk-outputs.json`.
-5. `npm run test:int`, `npx playwright test`, a dla k6: `winget install k6`, potem `k6 run -e BASE=<ApiUrl> k6/load.js`
-6. Popatrz w konsolę: CloudWatch Logs Insights (`fields @timestamp, level, msg, orderId | sort @timestamp desc`), metryki Lambdy, DLQ, alarm.
-7. **Na koniec `npm run destroy`.**
+```bash
+npm ci
+npm test                  # unit + infra, no AWS needed
+npx cdk bootstrap         # once per account/region
+npm run deploy            # writes cdk-outputs.json
+npm run test:int
+npm run test:e2e
+k6 run -e BASE=$(node -p 'require("./cdk-outputs.json").OrdersLabStack.ApiUrl') k6/load.js
+npm run destroy
+```
 
-Koszt: zero. Lambda (1 mln wywołań), SQS (1 mln żądań), DynamoDB (25 RCU/WCU, tabela ma 5/10) i CloudWatch (10 alarmów) mieszczą się w darmowych limitach, które nie wygasają. HTTP API i własne eventy EventBridge kosztują 1 USD za milion, więc ~1000 żądań to 0,001 USD i na rachunku wychodzi 0,00. CDK bootstrap zostawia bucket S3 z kilkoma KB.
+`.github/workflows/ci.yml` (manual trigger) shows the pipeline shape: fast tests, an ephemeral stack via OIDC (no stored keys), integration and API tests, then an always-run destroy.
 
-## O czym opowiedzieć na rozmowie
+## Design notes
 
-- **Idempotencja**: SQS standard dostarcza co najmniej raz, więc worker zapisuje warunkowo (`attribute_not_exists`). Duplikat nic nie robi. Pokazuje to test integracyjny „duplikat daje 1 event”.
-- **Luka, którą widzę**: jeśli zapis się uda, a `PutEvents` padnie, retry trafi na duplikat i event nie wyjdzie. Rozwiązanie: wzorzec outbox (DynamoDB Streams → EventBridge Pipes).
-- **`PutEvents` nie rzuca wyjątku** przy częściowej porażce: trzeba sprawdzić `FailedEntryCount`. Jest na to test jednostkowy.
-- **Partial batch failures**: tylko złe wiadomości wracają do kolejki (`ReportBatchItemFailures`).
-- **Visibility timeout ≥ timeout funkcji**, inaczej wiadomość wraca w trakcie przetwarzania. Sprawdza to test infra.
-- **29 s w API Gateway**, dlatego POST zwraca 202 i praca idzie asynchronicznie.
-- **Asynchroniczne testy** czekają przez polling z timeoutem, nie przez sleep. Eventy podsłuchuje testowa reguła EventBridge kierująca je do kolejki SQS.
-- **Throttling**: spike w k6 powyżej 25 rps daje 429, nigdy 5xx.
-- **CI**: `.github/workflows/ci.yml` (tylko ręcznie): szybkie testy, tymczasowy stack przez OIDC, testy, `destroy` zawsze.
+- **Idempotent consumer.** SQS standard delivers at least once, so the worker writes with `attribute_not_exists(pk)`; a duplicate is a no-op and emits no second event.
+- **Known gap.** If the DynamoDB write succeeds and `PutEvents` fails, the retry sees the item and skips the event. The production fix is an outbox (DynamoDB Streams → EventBridge Pipes).
+- **`PutEvents` does not throw on partial failure.** The worker checks `FailedEntryCount` (unit-tested).
+- **Partial batch failures.** `ReportBatchItemFailures` returns only the failed messages to the queue.
+- **Visibility timeout ≥ function timeout**, otherwise a message is redelivered while still being processed (CDK-tested).
+- **API Gateway's 29 s limit.** POST returns 202 and the work happens asynchronously.
+- **Async tests poll with a timeout**, never fixed sleeps. Events are observed through a test-only EventBridge rule that copies them to an SQS queue.
+- **Throttling.** A k6 spike above 25 rps returns 429, never 5xx.
+- **Least privilege** through CDK `grant*` calls; each function can only touch what it uses.
